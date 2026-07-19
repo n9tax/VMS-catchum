@@ -1,0 +1,22 @@
+# POSIX/Unix build outputs
+/catchum
+/catconf
+*.o
+
+# OpenVMS build outputs
+*.OBJ
+*.obj
+*.EXE
+*.exe
+*.LIS
+*.lis
+*.MAP
+*.map
+
+# Runtime config written by CATCONF
+CATCHUM.DAT
+catchum.dat
+
+# Editor / OS cruft
+*~
+.DS_Store
