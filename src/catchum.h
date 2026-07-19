@@ -31,12 +31,18 @@
 #define TILE_HWALL    '2'   /* horizontal wall  -> '-'                      */
 #define TILE_VWALL    '3'   /* vertical wall    -> '|'                      */
 #define TILE_CWALL    '4'   /* corner wall      -> '+'                      */
-#define TILE_WARP     'P'   /* blank, impassable (matches the reference)    */
+#define TILE_WARP     'P'   /* wrap-around tunnel portal (passable)         */
+#define TILE_POWER    '5'   /* power pellet: eat to make ghosts edible      */
 
 /* ---- Gameplay tuning -------------------------------------------------- */
 #define NUM_GHOSTS    4
 #define INITIAL_LIVES 3
 #define DOT_SCORE     100
+#define POWER_SCORE   50    /* eating a power pellet                         */
+#define GHOST_EAT_SCORE 200 /* first eaten ghost; doubles per combo          */
+#define FRIGHT_TICKS  45    /* how long ghosts stay edible after a pellet    */
+#define GHOST_RESPAWN_TICKS 10  /* eaten ghost sits at the pen this long     */
+#define NUM_POWER     4     /* power pellets placed in the maze              */
 #define START_SPEED   1     /* default play-speed index                     */
 
 /* Player spawn and ghost spawns (col,row), from the reference main.cpp. */

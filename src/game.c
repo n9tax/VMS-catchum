@@ -28,17 +28,20 @@ static const int DY[4] = { -1,  0,  1,  0 };
 enum { A_NONE = 0, A_UP, A_DOWN, A_LEFT, A_RIGHT, A_QUIT, A_PAUSE,
        A_RESUME, A_FASTER, A_SLOWER };
 
-typedef struct { int x, y, dir; } Ghost;
+typedef struct { int x, y, dir, eaten, respawn; } Ghost;
 
 typedef struct {
     char grid[MAZE_ROWS][MAZE_COLS + 1];  /* live, mutable maze              */
-    int  dots;                            /* remaining dots                  */
+    int  dots;                            /* remaining dots + power pellets   */
     int  px, py, pdir, pwant, panim;      /* player                          */
     Ghost ghosts[NUM_GHOSTS];
     int  score;
     int  lives;
     int  speed;                           /* PLAY_SPEED_MS index             */
     int  paused;
+    int  fright;                          /* ticks ghosts remain edible       */
+    int  combo;                           /* ghosts eaten this fright         */
+    int  tick;                            /* frame counter (ghost half-speed) */
 } Game;
 
 static Config cfg;
@@ -55,7 +58,30 @@ static char tile_at(Game *g, int col, int row)
 static int passable(Game *g, int col, int row)
 {
     char t = tile_at(g, col, row);
-    return (t == TILE_EMPTY || t == TILE_DOT);
+    return (t == TILE_EMPTY || t == TILE_DOT ||
+            t == TILE_POWER || t == TILE_WARP);
+}
+
+/* Wrap-around tunnels: stepping onto a portal 'P' drops you out of the
+ * matching portal on the opposite side, still moving the same way.  The maze
+ * has a left<->right pair on row 11 and two top<->bottom pairs on cols 11/13. */
+static void apply_warp(int *col, int *row)
+{
+    static const int P[6][4] = {   /* from-row, from-col, to-row, to-col     */
+        { 11,  0, 11, 23 },   /* left edge  -> just inside right edge         */
+        { 11, 24, 11,  1 },   /* right edge -> just inside left edge          */
+        {  0, 11, 21, 11 },   /* top        -> just inside bottom (col 11)    */
+        {  0, 13, 21, 13 },   /* top        -> just inside bottom (col 13)    */
+        { 22, 11,  1, 11 },   /* bottom     -> just inside top  (col 11)      */
+        { 22, 13,  1, 13 }    /* bottom     -> just inside top  (col 13)      */
+    };
+    int i;
+    for (i = 0; i < 6; i++)
+        if (*row == P[i][0] && *col == P[i][1]) {
+            *row = P[i][2];
+            *col = P[i][3];
+            return;
+        }
 }
 
 static int is_node(int col, int row)
@@ -72,11 +98,23 @@ static char tile_glyph(char t)
 {
     switch (t) {
     case TILE_DOT:   return '.';
+    case TILE_POWER: return 'O';
     case TILE_HWALL: return '-';
     case TILE_VWALL: return '|';
     case TILE_CWALL: return '+';
     default:         return ' ';   /* EMPTY, WARP */
     }
+}
+
+static char ghost_glyph(Game *g, Ghost *gh)
+{
+    if (gh->eaten) return '"';              /* eyes returning to the pen      */
+    if (g->fright > 0) {
+        /* blink for the last several ticks as fright is about to end */
+        if (g->fright <= 12 && (g->fright & 1)) return 'A';
+        return 'a';                          /* edible                        */
+    }
+    return 'A';                              /* deadly                        */
 }
 
 static char player_glyph(Game *g)
@@ -103,7 +141,8 @@ static void draw_game(Game *g)
             term_put(MAZE_OX + c, MAZE_OY + r, tile_glyph(g->grid[r][c]));
 
     for (i = 0; i < NUM_GHOSTS; i++)
-        term_put(MAZE_OX + g->ghosts[i].x, MAZE_OY + g->ghosts[i].y, 'A');
+        term_put(MAZE_OX + g->ghosts[i].x, MAZE_OY + g->ghosts[i].y,
+                 ghost_glyph(g, &g->ghosts[i]));
 
     term_put(MAZE_OX + g->px, MAZE_OY + g->py, player_glyph(g));
 
@@ -115,34 +154,53 @@ static void draw_game(Game *g)
     sprintf(buf, "Speed : %d/%d", g->speed + 1, NUM_PLAY_SPEEDS);
     term_puts(PANEL_X, 7, buf);
 
-    term_puts(PANEL_X, 10, "Arrows / WASD  move");
-    term_puts(PANEL_X, 11, "+ / -          speed");
-    term_puts(PANEL_X, 12, "P              pause");
-    term_puts(PANEL_X, 13, "Q              quit");
+    if (g->fright > 0)
+        term_puts(PANEL_X, 8, "** POWER! eat ghosts **");
+
+    term_puts(PANEL_X, 11, "Arrows / WASD  move");
+    term_puts(PANEL_X, 12, "+ / -          speed");
+    term_puts(PANEL_X, 13, "P              pause");
+    term_puts(PANEL_X, 14, "Q              quit");
+    term_puts(PANEL_X, 16, "O = power pellet");
 
     if (g->paused)
-        term_puts(PANEL_X, 16, "** PAUSED **");
+        term_puts(PANEL_X, 18, "** PAUSED **");
 }
 
 /* ---- Level setup ------------------------------------------------------- */
 
+/* Four corner dots become power pellets (the original had none). */
+static const int POWER_POS[NUM_POWER][2] = {
+    {  1,  1 }, {  1, 23 }, { 21,  1 }, { 21, 23 }   /* row, col */
+};
+
 static void load_maze(Game *g)
 {
-    int r, c;
+    int r, c, i;
     g->dots = 0;
     for (r = 0; r < MAZE_ROWS; r++) {
         memcpy(g->grid[r], MAZE_SRC[r], MAZE_COLS);
         g->grid[r][MAZE_COLS] = '\0';
-        for (c = 0; c < MAZE_COLS; c++)
-            if (g->grid[r][c] == TILE_DOT) g->dots++;
     }
+    for (i = 0; i < NUM_POWER; i++)
+        g->grid[POWER_POS[i][0]][POWER_POS[i][1]] = TILE_POWER;
+
+    for (r = 0; r < MAZE_ROWS; r++)
+        for (c = 0; c < MAZE_COLS; c++)
+            if (g->grid[r][c] == TILE_DOT || g->grid[r][c] == TILE_POWER)
+                g->dots++;   /* everything edible counts toward clearing      */
 }
+
+/* Ghost spawn points and starting directions (col, row, dir). */
+static const int GHOST_SPAWN[NUM_GHOSTS][3] = {
+    {  6,  9, DIR_UP   },
+    {  6, 13, DIR_DOWN },
+    { 18,  9, DIR_UP   },
+    { 18, 13, DIR_DOWN }
+};
 
 static void reset_positions(Game *g)
 {
-    static const int gx[NUM_GHOSTS] = { 6, 6, 18, 18 };
-    static const int gy[NUM_GHOSTS] = { 9, 13, 9, 13 };
-    static const int gd[NUM_GHOSTS] = { DIR_UP, DIR_DOWN, DIR_UP, DIR_DOWN };
     int i;
 
     g->px = PLAYER_START_X;
@@ -152,10 +210,14 @@ static void reset_positions(Game *g)
     g->panim = 0;
 
     for (i = 0; i < NUM_GHOSTS; i++) {
-        g->ghosts[i].x = gx[i];
-        g->ghosts[i].y = gy[i];
-        g->ghosts[i].dir = gd[i];
+        g->ghosts[i].x = GHOST_SPAWN[i][0];
+        g->ghosts[i].y = GHOST_SPAWN[i][1];
+        g->ghosts[i].dir = GHOST_SPAWN[i][2];
+        g->ghosts[i].eaten = 0;
+        g->ghosts[i].respawn = 0;
     }
+    g->fright = 0;
+    g->combo = 0;
 }
 
 /* ---- Player ------------------------------------------------------------ */
@@ -179,11 +241,25 @@ static void player_step(Game *g)
 
     g->px = nx;
     g->py = ny;
+
     if (g->grid[ny][nx] == TILE_DOT) {
         g->grid[ny][nx] = TILE_EMPTY;
         g->dots--;
         g->score += DOT_SCORE;
+    } else if (g->grid[ny][nx] == TILE_POWER) {
+        int i;
+        g->grid[ny][nx] = TILE_EMPTY;
+        g->dots--;
+        g->score += POWER_SCORE;
+        g->fright = FRIGHT_TICKS;              /* ghosts become edible       */
+        g->combo = 0;
+        for (i = 0; i < NUM_GHOSTS; i++)       /* classic: ghosts reverse    */
+            if (!g->ghosts[i].eaten)
+                g->ghosts[i].dir = (g->ghosts[i].dir + 2) & 3;
+        term_bell();
     }
+
+    apply_warp(&g->px, &g->py);                /* tunnels                    */
 }
 
 /* ---- Ghost AI ---------------------------------------------------------- */
@@ -227,6 +303,15 @@ static void ghost_step(Game *g, Ghost *gh)
 {
     int nx, ny;
 
+    /* An eaten ghost waits at the pen for a moment, then rejoins the chase. */
+    if (gh->eaten) {
+        if (--gh->respawn <= 0) gh->eaten = 0;
+        return;
+    }
+
+    /* Frightened ghosts move at half speed, giving you a chance to catch them. */
+    if (g->fright > 0 && (g->tick & 1)) return;
+
     if (is_node(gh->x, gh->y))
         ghost_decide(g, gh);
 
@@ -240,13 +325,35 @@ static void ghost_step(Game *g, Ghost *gh)
     }
     gh->x = nx;
     gh->y = ny;
+    apply_warp(&gh->x, &gh->y);             /* ghosts use the tunnels too    */
 }
 
-static int collided(Game *g)
+/* Resolve player/ghost overlaps.  Returns 1 if the player was caught (lose a
+ * life), 0 otherwise.  When ghosts are frightened, touching one eats it for an
+ * escalating combo bonus and sends it back to its spawn. */
+static int handle_contact(Game *g)
 {
     int i;
-    for (i = 0; i < NUM_GHOSTS; i++)
-        if (g->ghosts[i].x == g->px && g->ghosts[i].y == g->py) return 1;
+    for (i = 0; i < NUM_GHOSTS; i++) {
+        Ghost *gh = &g->ghosts[i];
+        if (gh->eaten) continue;
+        if (gh->x != g->px || gh->y != g->py) continue;
+
+        if (g->fright > 0) {
+            int gain = GHOST_EAT_SCORE << g->combo;  /* 200,400,800,1600 ... */
+            if (gain > 1600) gain = 1600;
+            g->combo++;
+            g->score += gain;
+            gh->eaten = 1;
+            gh->respawn = GHOST_RESPAWN_TICKS;
+            gh->x = GHOST_SPAWN[i][0];
+            gh->y = GHOST_SPAWN[i][1];
+            gh->dir = GHOST_SPAWN[i][2];
+            term_bell();
+        } else {
+            return 1;   /* caught */
+        }
+    }
     return 0;
 }
 
@@ -355,8 +462,9 @@ static int main_menu(Game *g)
         draw_centered(2, "V A X   C A T C H U M");
         draw_centered(4, "A Ladder-era Pac-Man, ported to OpenVMS/VAX");
         draw_centered(7,  "Eat every dot ( . ) in the maze.");
-        draw_centered(8,  "Dodge the four ghosts ( A ).");
-        draw_centered(9,  "Clear the maze to win; a touch costs a life.");
+        draw_centered(8,  "Dodge the four ghosts ( A ) - a touch costs a life.");
+        draw_centered(9,  "Grab a power pellet ( O ) to turn the tables and eat them!");
+        draw_centered(10, "Slip through the side tunnels to escape.");
         draw_centered(12, "Arrows or WASD to move   +/- speed   P pause   Q quit");
         sprintf(line, "Speed: %d of %d", g->speed + 1, NUM_PLAY_SPEEDS);
         draw_centered(14, line);
@@ -392,6 +500,7 @@ static int play(Game *g)
 {
     g->score = 0;
     g->lives = INITIAL_LIVES;
+    g->tick = 0;
     load_maze(g);
     reset_positions(g);
     g->paused = 0;
@@ -426,11 +535,14 @@ static int play(Game *g)
         default: break;
         }
 
+        g->tick++;
+        if (g->fright > 0 && --g->fright == 0) g->combo = 0;
+
         player_step(g);
 
         if (g->dots <= 0) return 1;                 /* maze cleared -> win   */
 
-        if (collided(g)) {                          /* ran into a ghost      */
+        if (handle_contact(g)) {                    /* caught (not frightened)*/
             g->lives--;
             if (g->lives <= 0) { flash_message(g, "CAUGHT!  Game over."); return 0; }
             flash_message(g, "Caught!");
@@ -443,7 +555,7 @@ static int play(Game *g)
         for (i = 0; i < NUM_GHOSTS; i++)
             ghost_step(g, &g->ghosts[i]);
 
-        if (collided(g)) {
+        if (handle_contact(g)) {
             g->lives--;
             if (g->lives <= 0) { flash_message(g, "CAUGHT!  Game over."); return 0; }
             flash_message(g, "Caught!");

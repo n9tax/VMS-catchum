@@ -5,8 +5,11 @@ A port of **Catchum** — a Ladder-era, Pac-Man-style maze game — to
 
 Eat every dot ( `.` ) in the maze while four ghosts ( `A` ) chase you. The
 ghosts pick a random non-reversing direction at each intersection and turn to
-follow the walls between them. Clear the maze to win; touch a ghost and you
-lose one of your three lives.
+follow the walls between them. Grab a power pellet ( `O` ) and the tables turn:
+the ghosts go edible ( `a` ) and you can eat them for an escalating bonus
+(200 → 400 → 800 → 1600). Slip through the side tunnels to pop out the far side
+of the maze. Clear every pellet to win; a touch from a live ghost costs one of
+your three lives.
 
 ![VAX Catchum gameplay](images/gameplay.gif)
 
@@ -91,14 +94,15 @@ $ make run
 
 - The maze, the four ghost spawn points and their starting directions, the
   node/intersection table, and the `C`/`c` muncher all come from the original.
-- Two deliberate improvements over the reference: dots are **consumed** when
-  eaten (the original re-scored the same tile), and ghosts move **one** cell
-  per tick (the original double-stepped them at nodes). The win condition is
-  "clear the maze," which is ~20,600 points — essentially the original's 20,000
-  goal.
-- The `P` warp tiles are drawn blank and treated as walls, exactly as the
-  reference did (the side tunnels were decorative there). Making them real
-  wrap-around tunnels is an easy future enhancement.
+- Fixes over the reference: dots are **consumed** when eaten (the original
+  re-scored the same tile), and ghosts move **one** cell per tick (the original
+  double-stepped them at nodes).
+- Additions the original lacked but Pac-Man expects: **power pellets** (four
+  `O`s in the corners) that make ghosts edible for a while, with an escalating
+  eat bonus; and **working side tunnels** — the `P` portals now wrap you around
+  to the opposite edge (the reference drew them blank and treated them as
+  walls). Ghosts use the tunnels too, and move at half speed while frightened.
+- Win condition is "clear every pellet."
 
 ## License
 
