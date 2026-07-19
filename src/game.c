@@ -37,6 +37,7 @@ typedef struct {
     Ghost ghosts[NUM_GHOSTS];
     int  score;
     int  lives;
+    int  level;                           /* 1-based; endless with a ramp     */
     int  speed;                           /* PLAY_SPEED_MS index             */
     int  paused;
     int  fright;                          /* ticks ghosts remain edible       */
@@ -149,13 +150,14 @@ static void draw_game(Game *g)
     /* Score panel to the right of the maze */
     term_puts(PANEL_X, 1,  "V A X   C A T C H U M");
     sprintf(buf, "Score : %d", g->score);   term_puts(PANEL_X, 4, buf);
-    sprintf(buf, "Dots  : %d", g->dots);    term_puts(PANEL_X, 5, buf);
-    sprintf(buf, "Lives : %d", g->lives);   term_puts(PANEL_X, 6, buf);
+    sprintf(buf, "Level : %d", g->level);   term_puts(PANEL_X, 5, buf);
+    sprintf(buf, "Dots  : %d", g->dots);    term_puts(PANEL_X, 6, buf);
+    sprintf(buf, "Lives : %d", g->lives);   term_puts(PANEL_X, 7, buf);
     sprintf(buf, "Speed : %d/%d", g->speed + 1, NUM_PLAY_SPEEDS);
-    term_puts(PANEL_X, 7, buf);
+    term_puts(PANEL_X, 8, buf);
 
     if (g->fright > 0)
-        term_puts(PANEL_X, 8, "** POWER! eat ghosts **");
+        term_puts(PANEL_X, 9, "** POWER! eat ghosts **");
 
     term_puts(PANEL_X, 11, "Arrows / WASD  move");
     term_puts(PANEL_X, 12, "+ / -          speed");
@@ -220,6 +222,22 @@ static void reset_positions(Game *g)
     g->combo = 0;
 }
 
+/* ---- Difficulty ramp --------------------------------------------------- */
+
+/* Ghosts stay edible for less time as the levels climb. */
+static int fright_duration(int level)
+{
+    int t = FRIGHT_TICKS - (level - 1) * FRIGHT_LEVEL_STEP;
+    return t < MIN_FRIGHT_TICKS ? MIN_FRIGHT_TICKS : t;
+}
+
+/* The whole game speeds up per level, down to a floor. */
+static int move_delay(Game *g)
+{
+    int d = PLAY_SPEED_MS[g->speed] - (g->level - 1) * LEVEL_SPEEDUP_MS;
+    return d < MIN_MOVE_MS ? MIN_MOVE_MS : d;
+}
+
 /* ---- Player ------------------------------------------------------------ */
 
 static void player_step(Game *g)
@@ -251,7 +269,7 @@ static void player_step(Game *g)
         g->grid[ny][nx] = TILE_EMPTY;
         g->dots--;
         g->score += POWER_SCORE;
-        g->fright = FRIGHT_TICKS;              /* ghosts become edible       */
+        g->fright = fright_duration(g->level);  /* ghosts become edible      */
         g->combo = 0;
         for (i = 0; i < NUM_GHOSTS; i++)       /* classic: ghosts reverse    */
             if (!g->ghosts[i].eaten)
@@ -461,7 +479,7 @@ static int main_menu(Game *g)
         term_clear();
         draw_centered(2, "V A X   C A T C H U M");
         draw_centered(4, "A Ladder-era Pac-Man, ported to OpenVMS/VAX");
-        draw_centered(7,  "Eat every dot ( . ) in the maze.");
+        draw_centered(7,  "Clear every dot to reach the next level - it never ends.");
         draw_centered(8,  "Dodge the four ghosts ( A ) - a touch costs a life.");
         draw_centered(9,  "Grab a power pellet ( O ) to turn the tables and eat them!");
         draw_centered(10, "Slip through the side tunnels to escape.");
@@ -495,11 +513,13 @@ static void flash_message(Game *g, const char *msg)
 
 /* ---- One game ---------------------------------------------------------- */
 
-/* Returns 1 win, 0 lose (out of lives), 2 quit-to-menu. */
+/* Endless: clearing a maze advances to the next level.  Returns 0 when the
+ * player is out of lives, or 2 on quit-to-menu. */
 static int play(Game *g)
 {
     g->score = 0;
     g->lives = INITIAL_LIVES;
+    g->level = 1;
     g->tick = 0;
     load_maze(g);
     reset_positions(g);
@@ -540,7 +560,17 @@ static int play(Game *g)
 
         player_step(g);
 
-        if (g->dots <= 0) return 1;                 /* maze cleared -> win   */
+        if (g->dots <= 0) {                         /* maze cleared -> next  */
+            char banner[32];
+            g->level++;
+            sprintf(banner, "LEVEL %d", g->level);
+            flash_message(g, banner);
+            load_maze(g);
+            reset_positions(g);
+            draw_game(g); term_refresh();
+            plat_wait_ms(500);
+            continue;
+        }
 
         if (handle_contact(g)) {                    /* caught (not frightened)*/
             g->lives--;
@@ -567,16 +597,17 @@ static int play(Game *g)
 
         draw_game(g);
         term_refresh();
-        plat_wait_ms(PLAY_SPEED_MS[g->speed]);
+        plat_wait_ms(move_delay(g));
     }
 }
 
-static void end_screen(Game *g, int win)
+static void end_screen(Game *g)
 {
     char line[48];
     term_clear();
-    draw_centered(9, win ? "Y O U   W O N !" : "G A M E   O V E R");
-    if (win) draw_centered(11, "You cleared the maze!");
+    draw_centered(9, "G A M E   O V E R");
+    sprintf(line, "You reached level %d", g->level);
+    draw_centered(11, line);
     sprintf(line, "Final score: %d", g->score);
     draw_centered(13, line);
     draw_centered(16, "Press any key to return to the menu");
@@ -608,7 +639,7 @@ int main(void)
     while (main_menu(&g)) {
         int r = play(&g);
         if (r == 2) continue;          /* quit to menu */
-        end_screen(&g, r == 1);
+        end_screen(&g);                /* out of lives  */
     }
 
     term_end();

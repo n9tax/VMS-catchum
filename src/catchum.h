@@ -40,10 +40,16 @@
 #define DOT_SCORE     100
 #define POWER_SCORE   50    /* eating a power pellet                         */
 #define GHOST_EAT_SCORE 200 /* first eaten ghost; doubles per combo          */
-#define FRIGHT_TICKS  45    /* how long ghosts stay edible after a pellet    */
+#define FRIGHT_TICKS  45    /* base edible time after a pellet (level 1)     */
+#define FRIGHT_LEVEL_STEP 6 /* edible time shrinks this much per level       */
+#define MIN_FRIGHT_TICKS 12 /* ...but never below this                       */
 #define GHOST_RESPAWN_TICKS 10  /* eaten ghost sits at the pen this long     */
 #define NUM_POWER     4     /* power pellets placed in the maze              */
 #define START_SPEED   1     /* default play-speed index                     */
+
+/* Each cleared maze speeds the whole game up by this much, down to a floor. */
+#define LEVEL_SPEEDUP_MS 8
+#define MIN_MOVE_MS      40
 
 /* Player spawn and ghost spawns (col,row), from the reference main.cpp. */
 #define PLAYER_START_X 12

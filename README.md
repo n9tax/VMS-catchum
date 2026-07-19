@@ -8,8 +8,10 @@ ghosts pick a random non-reversing direction at each intersection and turn to
 follow the walls between them. Grab a power pellet ( `O` ) and the tables turn:
 the ghosts go edible ( `a` ) and you can eat them for an escalating bonus
 (200 → 400 → 800 → 1600). Slip through the side tunnels to pop out the far side
-of the maze. Clear every pellet to win; a touch from a live ghost costs one of
-your three lives.
+of the maze. Clear every pellet to advance to the next level — the game is
+**endless**, getting faster (and the ghosts stay edible for less time) as you
+climb. A touch from a live ghost costs one of your three lives; run out and it's
+game over.
 
 ![VAX Catchum gameplay](images/gameplay.gif)
 
@@ -102,7 +104,10 @@ $ make run
   eat bonus; and **working side tunnels** — the `P` portals now wrap you around
   to the opposite edge (the reference drew them blank and treated them as
   walls). Ghosts use the tunnels too, and move at half speed while frightened.
-- Win condition is "clear every pellet."
+- **Endless levels:** clearing the maze refills it and advances the level,
+  keeping your score and lives. Each level speeds the whole game up (to a floor)
+  and shortens how long a power pellet keeps ghosts edible. The original just
+  ended at a fixed score.
 
 ## License
 
