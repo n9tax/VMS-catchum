@@ -50,6 +50,21 @@ $ @BUILD
 
 This produces `CATCHUM.EXE` (the game) and `CATCONF.EXE` (the configurator).
 
+## Installing (VMSINSTAL kit)
+
+To distribute the built game as a proper OpenVMS kit, [kit/](kit/) packages the
+images into a classic VMSINSTAL saveset:
+
+```
+$ @BUILD                 ! build the images first
+$ SET DEFAULT [.KIT]
+$ @MAKE_KIT              ! produces CATCHUM010.A
+$ @SYS$UPDATE:VMSINSTAL CATCHUM010 disk:[...VAXCATCHUM.KIT]
+```
+
+It installs the images into `SYS$SYSTEM:` and the command definitions into
+`SYS$LIBRARY:CATCHUM_SYMBOLS.COM`. See [kit/README.md](kit/README.md) for details.
+
 Run the configurator once to describe your terminal (it writes `CATCHUM.DAT`);
 then play:
 

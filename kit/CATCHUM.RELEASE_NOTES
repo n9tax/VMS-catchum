@@ -1,0 +1,29 @@
+                      VAX Catchum V1.0 - Release Notes
+                      ================================
+
+VAX Catchum is a Ladder-era, Pac-Man-style maze game ported to OpenVMS/VAX for
+real DEC terminals: eat every dot, grab a power pellet to turn the tables on the
+four ghosts, use the side tunnels, and clear the maze to advance - endlessly.
+
+Contents of this kit
+--------------------
+    CATCHUM.EXE         The game
+    CATCONF.EXE         Terminal / movement-key configurator
+    CATCHUM_SYMBOLS.COM Foreign-command definitions (installed to SYS$LIBRARY)
+
+Requirements
+------------
+    * OpenVMS VAX V6.0 or later.
+    * A VT-series terminal (or emulator).  Run CATCONF once to pick your
+      terminal type; without it the game assumes VT100.
+
+Getting started
+---------------
+    $ @SYS$LIBRARY:CATCHUM_SYMBOLS
+    $ CATCONF            ! first time only - choose terminal and keys
+    $ CATCHUM
+
+Controls default to the arrow keys or WASD to move, + / - to change speed,
+P to pause, and Q to quit.
+
+This is free software under the GNU General Public License v3 or later.
