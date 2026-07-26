@@ -63,7 +63,7 @@ $ @SYS$UPDATE:VMSINSTAL CATCHUM010 disk:[...VAXCATCHUM.KIT]
 ```
 
 It installs the images into `SYS$SYSTEM:` and the command definitions into
-`SYS$LIBRARY:CATCHUM_SYMBOLS.COM`. See [kit/README.md](kit/README.md) for details.
+`SYS$MANAGER:CATCHUM$STARTUP.COM`. See [kit/README.md](kit/README.md) for details.
 
 Run the configurator once to describe your terminal (it writes `CATCHUM.DAT`);
 then play:
