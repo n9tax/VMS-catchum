@@ -14,6 +14,8 @@
  * This file is compiled only on OpenVMS; the POSIX build uses plat_posix.c.
  */
 #include "plat.h"
+#include "scoreproto.h"
+#include <string.h>
 
 #include <stdlib.h>
 #include <ssdef.h>
@@ -33,10 +35,22 @@
 #endif
 
 /* I/O status block returned by $QIO. */
+/*
+ * I/O status block returned by $QIO.
+ *
+ * The last two words matter far more than they look.  A VMS terminal read ends
+ * when it sees a terminating character, and that character is *not* placed in
+ * the data buffer and *not* counted in "count" -- it is reported separately,
+ * here.  The driver terminates on every ASCII control character, which includes
+ * CR (Return) and BS (Backspace), even under IO$M_NOFILTR.
+ *
+ * So code that trusts "count" alone silently discards both.  See plat_getkey().
+ */
 typedef struct {
     unsigned short status;
     unsigned short count;
-    unsigned int   info;
+    unsigned short terminator;   /* the character that ended the read */
+    unsigned short term_size;    /* how many characters it consisted of */
 } IOSB;
 
 static unsigned short tt_chan = 0;
@@ -100,6 +114,13 @@ int plat_getkey(void)
     unsigned char ch = 0;
     int status;
 
+    /* Zeroed first, so a terminator recovered below cannot be a leftover from
+     * the previous read. */
+    iosb.status = 0;
+    iosb.count = 0;
+    iosb.terminator = 0;
+    iosb.term_size = 0;
+
     /* Timed read with a zero-second timeout: returns immediately with the
      * next type-ahead byte, or SS$_TIMEOUT if the buffer is empty. */
     status = sys$qiow(0, tt_chan,
@@ -107,8 +128,29 @@ int plat_getkey(void)
                       &iosb, 0, 0,
                       &ch, 1, 0 /* timeout seconds */, 0, 0, 0);
 
-    if ((status & 1) && (iosb.status & 1) && iosb.count >= 1)
+    if (!(status & 1) || !(iosb.status & 1))
+        return -1;                       /* SS$_TIMEOUT: nothing was typed */
+
+    if (iosb.count >= 1)
         return (int)ch;
+
+    /*
+     * Nothing in the buffer, but the read succeeded: it ended on a terminating
+     * character, which the driver reports here instead of transferring.  That
+     * character is a real keystroke and must be returned, not discarded.
+     *
+     * This is why Return and Backspace "do nothing" on VMS.  Both are control
+     * characters, both terminate the read, so count is 0 and code that stops at
+     * the count above never sees either.  On UNIX they arrive as ordinary
+     * bytes, so the bug cannot be reproduced off the VAX.
+     *
+     * The game never needed either key, which is why this sat here unnoticed
+     * until the high-score name prompt asked for both -- exactly as it did in
+     * vaxladder, which shares this file's ancestry.
+     */
+    if (iosb.terminator != 0)
+        return (int)(iosb.terminator & 0xFF);
+
     return -1;
 }
 
@@ -143,4 +185,41 @@ void plat_seed_rng(void)
     unsigned int t[2];
     sys$gettim(t);
     srand(t[0]);
+}
+
+/* ----------------------------------------------------------- file paths --- */
+
+/* Where this game's own table goes: the player's own directory.  Nothing is
+ * shared for writing, so there is no directory to protect. */
+int score_dirs(const char **dirs, int max)
+{
+    const char *env;
+    int n = 0;
+
+    if (max <= 0) return 0;
+
+    /* getenv() resolves logical names on DEC C. */
+    env = getenv("SCORE_DIR");
+    if (env != NULL && *env != '\0' && n < max)
+        dirs[n++] = env;
+
+    if (n < max)
+        dirs[n++] = "SYS$LOGIN:";
+    return n;
+}
+
+static char rdv_buf[256];
+
+/* Where the scoreboard hub publishes its mailbox name.  Read-only as far as
+ * this game is concerned: no file, no scoreboard, nothing happens. */
+const char *score_rdv_path(void)
+{
+    const char *env = getenv(SCORE_RDV_LOGICAL);
+
+    if (env != NULL && *env != '\0')
+        return env;
+
+    strcpy(rdv_buf, SCORE_RDV_DEFAULT);
+    strcat(rdv_buf, SCORE_RENDEZVOUS);
+    return rdv_buf;
 }

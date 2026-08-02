@@ -14,6 +14,7 @@
  */
 #include "catchum.h"
 #include "term.h"
+#include "score.h"
 #include "plat.h"
 
 #include <stdio.h>
@@ -601,6 +602,80 @@ static int play(Game *g)
     }
 }
 
+
+/* ---- Name entry for the score table ------------------------------------ */
+
+/* Ask the player to type a name.
+ *
+ * Needed because a show runs on one shared login: taking the name from the
+ * username would put the same one against every score on the board.
+ *
+ * The escape handling mirrors read_keys() -- Catchum decodes cursor keys
+ * inline rather than in term.c, and without swallowing the introducer here an
+ * arrow key would drop a stray "[" and a letter into somebody's name.  Space
+ * is refused: the score file keeps the name in a whitespace-delimited field.
+ */
+static void read_player_name(int row, char *buf, int max)
+{
+    int n = 0;
+    int esc = 0;
+    long idle = 0;
+
+    buf[0] = '\0';
+
+    while (plat_getkey() >= 0)          /* anything typed at the dying player */
+        ;
+
+    for (;;) {
+        char field[SCORE_NAME_LEN + 8];
+        int c, i;
+
+        strcpy(field, "NAME: ");
+        strcat(field, buf);
+        i = (int)strlen(field);
+        while (i < 6 + max) field[i++] = '_';
+        field[i] = '\0';
+        draw_centered(row, field);
+        term_refresh();
+
+        c = plat_getkey();
+        if (c < 0) {
+            plat_wait_ms(30);
+            /* Give up after about half a minute of silence and keep whatever
+             * has been typed.  This machine is left running unattended at a
+             * show: somebody will walk away mid-prompt, and a cabinet stuck on
+             * a name field until an operator notices is worse than a score
+             * filed under a half-typed name. */
+            if (++idle > (30 * 1000) / 30)
+                break;
+            continue;
+        }
+        idle = 0;
+
+        if (esc == 1) {
+            if (c == '[' || c == 'O') { esc = 2; continue; }
+            esc = 0;
+        } else if (esc == 2) {
+            esc = 0;                     /* swallow the final byte */
+            continue;
+        }
+        if (c == 27)                    { esc = 1; continue; }
+        if (c == 0x9B || c == 0x8F)     { esc = 2; continue; }
+        if (c == '[' || c == 'O')       { esc = 2; continue; }
+
+        if (c == '\r' || c == '\n')
+            break;
+        if (c == 8 || c == 127) {
+            if (n > 0) buf[--n] = '\0';
+            continue;
+        }
+        if (c > 32 && c < 127 && n < max) {
+            buf[n++] = (char)c;
+            buf[n] = '\0';
+        }
+    }
+}
+
 static void end_screen(Game *g)
 {
     char line[48];
@@ -610,9 +685,32 @@ static void end_screen(Game *g)
     draw_centered(11, line);
     sprintf(line, "Final score: %d", g->score);
     draw_centered(13, line);
-    draw_centered(16, "Press any key to return to the menu");
     term_refresh();
     term_bell();
+
+    /* Only interrupt the player if the score earned it.  Being asked for a
+     * name when you did not place is the small wrongness that makes a game
+     * feel unfinished, and at a show it is a queue of people waiting. */
+    if (score_would_place((long)g->score)) {
+        char who[SCORE_NAME_LEN];
+        char detail[SCORE_DETAIL_LEN];
+
+        draw_centered(15, "You made the high score table!");
+        term_refresh();
+        read_player_name(16, who, SCORE_NAME_LEN - 1);
+
+        sprintf(detail, "LEVEL %d", g->level);
+        score_add((long)g->score, who, detail);
+
+        term_clear();
+        draw_centered(9, "G A M E   O V E R");
+        sprintf(line, "Final score: %d", g->score);
+        draw_centered(11, line);
+        draw_centered(13, "Recorded.");
+    }
+
+    draw_centered(18, "Press any key to return to the menu");
+    term_refresh();
     wait_key();
 }
 
@@ -621,6 +719,9 @@ int main(void)
     Game g;
 
     plat_seed_rng();
+
+    score_init("CATCHUM");
+    score_load();
 
     if (config_load(CATCHUM_DAT, &cfg) != 0)
         config_defaults(&cfg);

@@ -11,6 +11,7 @@ CFLAGS  ?= -O2 -Wall -Wextra -std=c89 -pedantic
 SRCDIR   = src
 
 GAME_SRC = $(SRCDIR)/game.c $(SRCDIR)/maze.c $(SRCDIR)/term.c \
+           $(SRCDIR)/score.c $(SRCDIR)/scorefile.c $(SRCDIR)/notify_posix.c \
            $(SRCDIR)/config.c $(SRCDIR)/plat_posix.c
 CONF_SRC = $(SRCDIR)/catconf.c $(SRCDIR)/config.c
 

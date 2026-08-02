@@ -14,6 +14,7 @@
 #define _BSD_SOURCE 1
 
 #include "plat.h"
+#include "scoreproto.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -99,4 +100,49 @@ long plat_clock_ms(void)
 void plat_seed_rng(void)
 {
     srand((unsigned)(plat_clock_ms() ^ (long)getpid()));
+}
+
+/* ----------------------------------------------------------- file paths --- */
+
+/* Where this game's own table goes: the player's own directory.  Nothing is
+ * shared for writing -- the scoreboard hub keeps its own board and this game
+ * never touches it -- so there are no permissions to arrange. */
+static char own_dir[256];
+
+int score_dirs(const char **dirs, int max)
+{
+    const char *env;
+    int n = 0;
+
+    if (max <= 0) return 0;
+
+    env = getenv("SCORE_DIR");
+    if (env != NULL && *env != '\0' && n < max) {
+        size_t len = strlen(env);
+        if (len < sizeof(own_dir) - 2) {
+            memcpy(own_dir, env, len);
+            if (own_dir[len - 1] != '/') own_dir[len++] = '/';
+            own_dir[len] = '\0';
+            dirs[n++] = own_dir;
+        }
+    }
+    if (n < max)
+        dirs[n++] = "./";
+    return n;
+}
+
+static char rdv_buf[256];
+
+const char *score_rdv_path(void)
+{
+    const char *env = getenv("SCORE_RDV");
+    const char *dirs[2];
+
+    if (env != NULL && *env != '\0')
+        return env;
+
+    score_dirs(dirs, 2);
+    strcpy(rdv_buf, dirs[0]);
+    strcat(rdv_buf, SCORE_RENDEZVOUS);
+    return rdv_buf;
 }
